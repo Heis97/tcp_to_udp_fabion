@@ -1387,7 +1387,7 @@ namespace tcp_to_udp
                 st.motor_layout = SettingsString.MOTOR_LAYOUT_CUR;
             }
             st.fill_missing();
-            st.migrate_motor_layout();
+            //st.migrate_motor_layout();
             printer.settins_string = st;
             st.apply_planner_settings();
 
