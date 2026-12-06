@@ -1909,10 +1909,10 @@ namespace tcp_to_udp
         public long[] all_pos = new long[8];                 // Fabion: все 8 моторов (шаги)
 
         //---------------- Fabion: картезианская кинематика, 3 шприца ----------------
-        // Моторы: 0 X, 1 Y, 2..4 Z1..Z3, 5..7 E1..E3. tool_active = 0..2.
+        // Моторы: 0 X, 1 Y, 2 Z1, 3 E1, 4 Z2, 5 E2, 6 Z3, 7 E3. tool_active = 0..2.
         public const int TOOLS_COUNT = 3;
-        public int z_motor(int tool) { return 2 + Math.Clamp(tool, 0, TOOLS_COUNT - 1); }
-        public int e_motor(int tool) { return 5 + Math.Clamp(tool, 0, TOOLS_COUNT - 1); }
+        public int z_motor(int tool) { return 2 + 2 * Math.Clamp(tool, 0, TOOLS_COUNT - 1); }   // 2, 4, 6
+        public int e_motor(int tool) { return 3 + 2 * Math.Clamp(tool, 0, TOOLS_COUNT - 1); }   // 3, 5, 7
         public int z_motor() { return z_motor(tool_active); }
         public int e_motor() { return e_motor(tool_active); }
         public double steps_mm(int motor)
@@ -2334,7 +2334,7 @@ namespace tcp_to_udp
                     if (!any) coms.Add(new StepperFrame(1, 589, "X12"));   // все оси: Z1..Z3, затем X, Y
                     else
                     {
-                        if (has(args, 'Z')) { coms.Add(new StepperFrame(1, 587, "I2 H", false, 0)); coms.Add(new StepperFrame(1, 587, "I3 H", false, 0)); coms.Add(new StepperFrame(1, 587, "I4 H")); }
+                        if (has(args, 'Z')) { coms.Add(new StepperFrame(1, 587, "I" + z_motor(0) + " H", false, 0)); coms.Add(new StepperFrame(1, 587, "I" + z_motor(1) + " H", false, 0)); coms.Add(new StepperFrame(1, 587, "I" + z_motor(2) + " H")); }
                         if (has(args, 'X')) coms.Add(new StepperFrame(1, 587, "I0 H", false, has(args, 'Y') ? 0 : 1));
                         if (has(args, 'Y')) coms.Add(new StepperFrame(1, 587, "I1 H"));
                     }

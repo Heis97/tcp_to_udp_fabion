@@ -766,8 +766,8 @@ namespace tcp_to_udp
 
                             _TCPserver1.pushBuffer(mes + " " + tools + " " + frame_out_cur.ToString() + " " + frame_out_mash.ToString() + " " + frame_out_tool.ToString() +" "+printer.cur_coordinate_system+
                                 // Fabion: машинные координаты Z1 Z2 Z3 E1 E2 E3 (мм)
-                                " " + fmt_mm(printer.motor_mm(2)) + " " + fmt_mm(printer.motor_mm(3)) + " " + fmt_mm(printer.motor_mm(4)) +
-                                " " + fmt_mm(printer.motor_mm(5)) + " " + fmt_mm(printer.motor_mm(6)) + " " + fmt_mm(printer.motor_mm(7)) + "\n");
+                                " " + fmt_mm(printer.motor_mm(printer.z_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(2))) +
+                                " " + fmt_mm(printer.motor_mm(printer.e_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(2))) + "\n");
                         }
                         //Console.WriteLine(mes);
                         // Console.WriteLine("len1: " + coms1.Count);
@@ -1384,12 +1384,14 @@ namespace tcp_to_udp
             {
                 Console.WriteLine("settings_printer.json не найден или повреждён — создаю с настройками по умолчанию");
                 st = new SettingsString();
+                st.motor_layout = SettingsString.MOTOR_LAYOUT_CUR;
             }
             st.fill_missing();
+            st.migrate_motor_layout();
             printer.settins_string = st;
             st.apply_planner_settings();
 
-            // Fabion: одна плата, 8 моторов: 0 X, 1 Y, 2..4 Z1..Z3, 5..7 E1..E3
+            // Fabion: одна плата, 8 моторов: 0 X, 1 Y, 2 Z1, 3 E1, 4 Z2, 5 E2, 6 Z3, 7 E3
             for (int i = 0; i < st.motors_count1; i++)
             {
                 _TCPserver1.pushBuffer_in("num1 M587" +
@@ -1672,6 +1674,11 @@ namespace tcp_to_udp
         //настройки моторов
         public int motors_count1 = 8;
 
+        // Fabion: порядок моторов в массивах *1 (индекс = номер мотора на Octopus).
+        // 0 (нет в файле) — старый: X Y Z1 Z2 Z3 E1 E2 E3; 2 — текущий: X Y Z1 E1 Z2 E2 Z3 E3
+        public const int MOTOR_LAYOUT_CUR = 2;
+        public int motor_layout = 0;
+
         public double[] a_max1;
         public double[] v_def1;
         public int[] end_inv1;
@@ -1795,6 +1802,21 @@ namespace tcp_to_udp
         }
 
         // Fabion: заполнить отсутствующие в json поля значениями по умолчанию
+        // Fabion: переставить настройки моторов из старого порядка (X Y Z1 Z2 Z3 E1 E2 E3)
+        // в новый (X Y Z1 E1 Z2 E2 Z3 E3), чтобы настройки Z и E остались за своими осями
+        public void migrate_motor_layout()
+        {
+            if (motor_layout >= MOTOR_LAYOUT_CUR) return;
+            int[] from = { 0, 1, 2, 5, 3, 6, 4, 7 };   // новый мотор i берёт настройки старого from[i]
+            T[] P<T>(T[] a) { if (a == null || a.Length < 8) return a; var r = (T[])a.Clone(); for (int i = 0; i < 8; i++) r[i] = a[from[i]]; return r; }
+            a_max1 = P(a_max1); v_def1 = P(v_def1);
+            end_inv1 = P(end_inv1); motor_dir1 = P(motor_dir1); steps_per_mm1 = P(steps_per_mm1);
+            home_dir1 = P(home_dir1); home_pos1 = P(home_pos1);
+            soft_min_pos1 = P(soft_min_pos1); soft_max_pos1 = P(soft_max_pos1);
+            motor_layout = MOTOR_LAYOUT_CUR;
+            Console.WriteLine("settings_printer.json: настройки моторов переставлены в порядок X Y Z1 E1 Z2 E2 Z3 E3");
+        }
+
         public void fill_missing()
         {
             int n = motors_count1;
