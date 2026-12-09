@@ -424,8 +424,9 @@ namespace tcp_to_udp
 
 
             //---------------- Fabion: шприцы ----------------
-            // M620 n — сделать активным шприц n (0..2): поднять Z текущего шприца в парковку,
-            //          дальше программы ведут Z и E шприца n.
+            // M620 n — сделать активным шприц n (0..2) БЕЗ движения: дальше программы и ручное
+            //          управление ведут Z и E шприца n, координаты пересчитываются под него.
+            //          (Раньше Z прежнего шприца уезжал в парковку — убрано.)
             // M621   — поднять в парковку все три Z.
             // M622 n — поднять в парковку Z шприца n.
             else if (command.Contains("M620"))
@@ -437,8 +438,6 @@ namespace tcp_to_udp
                     return;
                 }
                 var prog_cur = new List<StepperFrame>();
-                if (tool_dest != printer.tool_active)
-                    prog_cur.Add(park_z_frame(printer.tool_active, true));
                 printer.tool_active = tool_dest;
                 printer.set_all_pos(printer.all_pos);
                 printer.cur_frame = printer.solve_fk(printer.cur_pos);
