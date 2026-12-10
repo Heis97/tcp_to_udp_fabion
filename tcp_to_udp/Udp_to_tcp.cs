@@ -461,6 +461,17 @@ namespace tcp_to_udp
                 if (t >= 0 && t < StepperPrinter.TOOLS_COUNT)
                     printer.start_alternate_prog(new StepperFrame[] { park_z_frame(t, true) });
             }
+            // M623 — «Дом»: базирование Z1 и Z2 (вместе), затем X и Y. Z3 не трогается.
+            else if (command.Contains("M623"))
+            {
+                var prog_cur = new List<StepperFrame>();
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(0) + " H", false, 0));
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(1) + " H"));      // ждать, пока Z дойдут
+                prog_cur.Add(new StepperFrame(1, 587, "I0 H", false, 0));
+                prog_cur.Add(new StepperFrame(1, 587, "I1 H"));                               // ждать X и Y
+                printer.start_alternate_prog(prog_cur.ToArray());
+                Console.WriteLine("M623: базирование Z1, Z2, затем X, Y");
+            }
             else if (command.Contains("M631"))//set xy_calibrate
             {
                 if (!printer.tool_calibrated_auto[printer.tool_active])
