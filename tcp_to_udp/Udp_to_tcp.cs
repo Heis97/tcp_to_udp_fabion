@@ -1425,6 +1425,8 @@ namespace tcp_to_udp
             }
             // активный шприц в буфере платы
             _TCPserver1.pushBuffer_in("num1 M588 K" + printer.z_motor() + " L" + printer.e_motor() + "\n");
+            // уровень датчиков лазера при перекрытом луче (для поиска сопла при калибровке)
+            _TCPserver1.pushBuffer_in("num1 M589 L" + (st.laser_blocked_level != 0 ? 1 : 0) + "\n");
             save_obj("settings_printer.json", st);
         }
 
@@ -1767,6 +1769,8 @@ namespace tcp_to_udp
 
         public int osc_rot_start_pos1 = 0;
         public int osc_rot_start_pos2 = 0;
+        // Fabion: уровень сигнала датчика лазера, когда луч перекрыт (датчики Fabion: 1)
+        public int laser_blocked_level = 1;
 
 
 
