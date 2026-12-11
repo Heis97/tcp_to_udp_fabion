@@ -863,7 +863,9 @@ namespace tcp_to_udp
                             _TCPserver1.pushBuffer(mes + " " + tools + " " + frame_out_cur.ToString() + " " + frame_out_mash.ToString() + " " + frame_out_tool.ToString() + " " + printer.cur_coordinate_system +
                                 // Fabion: машинные координаты Z1 Z2 Z3 E1 E2 E3 (мм)
                                 " " + fmt_mm(printer.motor_mm(printer.z_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(2))) +
-                                " " + fmt_mm(printer.motor_mm(printer.e_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(2))) + "\n");
+                                " " + fmt_mm(printer.motor_mm(printer.e_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(2))) +
+                                // Fabion: лазерная калибровка шприцов 1..3 выполнена (1) или нет (0)
+                                " " + (printer.tool_calibrated_auto[0] ? "1" : "0") + (printer.tool_calibrated_auto[1] ? "1" : "0") + (printer.tool_calibrated_auto[2] ? "1" : "0") + "\n");
                         }
                         //Console.WriteLine(mes);
                         // Console.WriteLine("len1: " + coms1.Count);
