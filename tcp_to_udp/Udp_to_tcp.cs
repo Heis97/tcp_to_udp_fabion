@@ -499,15 +499,22 @@ namespace tcp_to_udp
             else if (command.Contains("M623"))
             {
                 var prog_cur = new List<StepperFrame>();
-                // Z1, Z2 и каретки поршней E1, E2 (едут в + до нижнего концевика) — одновременно
+                // Z1 и Z2 — одновременно, потом X и Y. Поршни — отдельно (M626)
                 prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(0) + " H", false, 0));
-                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(0) + " H", false, 0));
-                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(1) + " H", false, 0));
-                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(1) + " H"));      // ждать, пока все дойдут
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(1) + " H"));      // ждать, пока Z дойдут
                 prog_cur.Add(new StepperFrame(1, 587, "I0 H", false, 0));
                 prog_cur.Add(new StepperFrame(1, 587, "I1 H"));                               // ждать X и Y
                 printer.start_alternate_prog(prog_cur.ToArray());
-                Console.WriteLine("M623: базирование Z1, Z2, E1, E2, затем X, Y");
+                Console.WriteLine("M623: базирование Z1, Z2, затем X, Y");
+            }
+            // M626 — базирование кареток поршней E1 и E2: едут в + до нижнего концевика (шприцы должны быть сняты)
+            else if (command.Contains("M626"))
+            {
+                var prog_cur = new List<StepperFrame>();
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(0) + " H", false, 0));
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(1) + " H"));      // ждать обе каретки
+                printer.start_alternate_prog(prog_cur.ToArray());
+                Console.WriteLine("M626: базирование поршней E1, E2");
             }
             // M624 n   — захват шприца n (0..2): каретка поршня едет в + до концевика штока, затем серво зажимает
             //            (всё делает плата: M587 I<мотор E> J). Нет шприца — остановится на нижнем концевике без захвата.
@@ -1840,7 +1847,7 @@ namespace tcp_to_udp
         public int[] servo_close_pos = { 136, 136, 136 };
         public int[] servo_open_pos = { 115, 115, 115 };
         // Fabion: уровень концевика штока шприца (SYR_END) при срабатывании
-        public int syr_end_trig_level = 0;
+        public int syr_end_trig_level = 1;
         public int servo_open_val = 0;
         public int servo_close_val = 0;
 
