@@ -499,12 +499,34 @@ namespace tcp_to_udp
             else if (command.Contains("M623"))
             {
                 var prog_cur = new List<StepperFrame>();
+                // Z1, Z2 и каретки поршней E1, E2 (едут в + до нижнего концевика) — одновременно
                 prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(0) + " H", false, 0));
-                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(1) + " H"));      // ждать, пока Z дойдут
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(0) + " H", false, 0));
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.e_motor(1) + " H", false, 0));
+                prog_cur.Add(new StepperFrame(1, 587, "I" + printer.z_motor(1) + " H"));      // ждать, пока все дойдут
                 prog_cur.Add(new StepperFrame(1, 587, "I0 H", false, 0));
                 prog_cur.Add(new StepperFrame(1, 587, "I1 H"));                               // ждать X и Y
                 printer.start_alternate_prog(prog_cur.ToArray());
-                Console.WriteLine("M623: базирование Z1, Z2, затем X, Y");
+                Console.WriteLine("M623: базирование Z1, Z2, E1, E2, затем X, Y");
+            }
+            // M624 n   — захват шприца n (0..2): каретка поршня едет в + до концевика штока, затем серво зажимает
+            //            (всё делает плата: M587 I<мотор E> J). Нет шприца — остановится на нижнем концевике без захвата.
+            else if (command.Contains("M624"))
+            {
+                int n = (int)val_from_command(com_board);
+                if (n >= 0 && n < StepperPrinter.TOOLS_COUNT)
+                {
+                    load_commands(new string[] { "num1 M587 I" + printer.e_motor(n) + " J" });
+                    Console.WriteLine("M624: захват шприца " + (n + 1));
+                }
+            }
+            // M625 n v — серво шприца n: v = 1 закрыть (зажать), 0 открыть. Положения — из настроек (servo_close_pos / servo_open_pos)
+            else if (command.Contains("M625"))
+            {
+                var v = vals_from_command(com_board, 2);
+                int n = (int)v[0];
+                if (n >= 0 && n < 3)
+                    load_commands(new string[] { "num1 M577 I" + n + (v[1] != 0 ? " U" : " O") });
             }
             // M631   — автокалибровка сопла активного шприца по лазерам, если он ещё не откалиброван
             //          (так её вызывают программы печати);
@@ -1458,13 +1480,19 @@ namespace tcp_to_udp
             }
             for (int i = 0; i < st.motors_count1; i++)
             {
+                // Z — мягкие концевики мотора (soft_en1): при 1 ось не двигается, пока не прошла базирование
                 _TCPserver1.pushBuffer_in("num1 M587" +
                     " I" + i +
                     " X" + st.soft_min_pos1[i] +
                     " Y" + st.soft_max_pos1[i] +
-                    " Z0" +
+                    " Z" + (i < st.soft_en1.Length && st.soft_en1[i] != 0 ? 1 : 0) +
                     "\n");
             }
+            // сервоприводы захвата шприцов: закрыто / открыто (тики по 10 мкс)
+            for (int k = 0; k < 3; k++)
+                _TCPserver1.pushBuffer_in("num1 M587 I" + k + " U" + st.servo_close_pos[k] + " O" + st.servo_open_pos[k] + "\n");
+            // уровень концевика штока шприца (SYR_END) при срабатывании
+            _TCPserver1.pushBuffer_in("num1 M589 J" + (st.syr_end_trig_level != 0 ? 1 : 0) + "\n");
             // активный шприц в буфере платы
             _TCPserver1.pushBuffer_in("num1 M588 K" + printer.z_motor() + " L" + printer.e_motor() + "\n");
             // уровень датчиков лазера при перекрытом луче (для поиска сопла при калибровке)
@@ -1806,6 +1834,13 @@ namespace tcp_to_udp
         public int table_open_pos = 0;
         public int lift_up_val = 0;
 
+        // Fabion: мягкие концевики по моторам (0 X, 1 Y, 2 Z1, 3 E1, 4 Z2, 5 E2, 6 Z3, 7 E3): 1 — включены
+        public int[] soft_en1 = { 0, 0, 0, 0, 0, 0, 0, 0 };
+        // Fabion: серво захвата шприцов 1..3, тики по 10 мкс (115 ≈ 1,15 мс)
+        public int[] servo_close_pos = { 136, 136, 136 };
+        public int[] servo_open_pos = { 115, 115, 115 };
+        // Fabion: уровень концевика штока шприца (SYR_END) при срабатывании
+        public int syr_end_trig_level = 0;
         public int servo_open_val = 0;
         public int servo_close_val = 0;
 
