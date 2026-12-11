@@ -568,6 +568,8 @@ namespace tcp_to_udp
 
                     printer.calibrating_nossle = true;
                     var prog_cur = new List<StepperFrame>();
+                    // Z и E активного шприца — на плате (M620 перед M631 мог не успеть отправить свою M588)
+                    prog_cur.Add(new StepperFrame(1, 588, "K" + printer.z_motor() + " L" + printer.e_motor(), false));
                     prog_cur.Add(new StepperFrame(1, 589, "A0 B0 C0", false));   // поиск по лучам на плате — выключен
                     var cur_fr_dest = printer.cur_frame.clone();
                     cur_fr_dest.vel = calib_vel_fast();
