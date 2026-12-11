@@ -242,6 +242,7 @@ namespace tcp_to_udp
         double calib_vel_slow() { var v = printer.settins_string.laser_calibr_vel_slow; return v > 0 ? v : printer.calibr_vel; }
 
         int calib_retry_x, calib_retry_y, calib_retry_z;
+        DateTime calib_nohit_since = DateTime.MinValue;
         // Проверка пары краёв луча: расстояние между ними — ширина сопла + луча. Ложное срабатывание лазера
         // делает его больше. true — годится; false — повторить (или калибровка прервана после всех попыток).
         bool calib_edges_ok(string axis, double width, ref int retries)
@@ -1153,7 +1154,25 @@ namespace tcp_to_udp
                                     //var printer_work = (all_steps1 == 1 || all_steps2 == 1);
 
                                     if (commands_load && !printer_work)
-                                    { //----CALIBR_X------------------------------------------------------------------------------------
+                                    {
+                                        // проход с поиском закончился, а луч так и не перекрылся (сопло прошло мимо луча) —
+                                        // не висеть, а прервать калибровку с понятным сообщением
+                                        int cs = printer.calibrate_nossle_stage_counter;
+                                        bool searching = cs == 2 || cs == 4 || cs == 6 || cs == 8 || cs == 10 || cs == 12;
+                                        int flag = cs <= 4 ? printer.calibr_x : (cs <= 8 ? printer.calibr_y : printer.calibr_z);
+                                        if (searching && printer.prog_state == StepperPrinter.programm_state.STOP && flag != 2)
+                                        {
+                                            if (calib_nohit_since == DateTime.MinValue) calib_nohit_since = DateTime.Now;
+                                            else if ((DateTime.Now - calib_nohit_since).TotalMilliseconds > 1000)
+                                            {
+                                                string ax = cs <= 4 ? "X" : (cs <= 8 ? "Y" : "Z");
+                                                calib_nohit_since = DateTime.MinValue;
+                                                reset_nossle_calibration("луч " + ax + " не найден: сопло дошло до конца прохода (этап " + cs + "), не перекрыв луч. Проверьте точки calibrate_nossle_x/y/z");
+                                                goto calib_end;
+                                            }
+                                        }
+                                        else calib_nohit_since = DateTime.MinValue;
+                                    //----CALIBR_X------------------------------------------------------------------------------------
                                         if (printer.calibrate_nossle_stage_counter == 1 && printer.prog_state == StepperPrinter.programm_state.STOP)
                                         {
                                             var prog_cur = new List<StepperFrame>();
@@ -1198,11 +1217,13 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_fast()));
-                                            printer.start_alternate_prog(prog_cur.ToArray());
                                             // проверка: расстояние между краями = ширина сопла + луча. Ложное срабатывание его увеличивает
                                             double w = Math.Abs(printer.calibrate_nossle_frames[1].p_xyz.x - printer.calibrate_nossle_frames[0].p_xyz.x);
-                                            if (calib_edges_ok("X", w, ref calib_retry_x))
+                                            bool x_ok = calib_edges_ok("X", w, ref calib_retry_x);
+                                            // X удался — к точке 1, оттуда проход по Y прямо к точке 2; повтор X — обратно в точку 0
+                                            prog_cur.Add(new StepperFrame(calib_point(x_ok ? 1 : 0), 0, calib_vel_fast()));
+                                            printer.start_alternate_prog(prog_cur.ToArray());
+                                            if (x_ok)
                                                 printer.calibrate_nossle_stage_counter = 5;
                                             else if (printer.calibrating_nossle)
                                             {
@@ -1247,7 +1268,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_slow()));
+                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, calib_vel_slow()));   // Y: 2 -> 1
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 8;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1264,10 +1285,10 @@ namespace tcp_to_udp
                                                     var prog_r = new List<StepperFrame>();
                                                     prog_r.Add(new StepperFrame(1, 589, "B0", false));
                                                     prog_r.Add(printer.cur_frame.clone());
-                                                    prog_r.Add(new StepperFrame(calib_point(0), 0, calib_vel_fast()));
+                                                    prog_r.Add(new StepperFrame(calib_point(1), 0, calib_vel_fast()));
                                                     printer.start_alternate_prog(prog_r.ToArray());
                                                     printer.calibrate_nossle_frames.RemoveRange(2, 2);
-                                                    printer.calibrate_nossle_stage_counter = 5;   // заново Y из точки 0
+                                                    printer.calibrate_nossle_stage_counter = 5;   // заново Y из точки 1
                                                     Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
                                                 }
                                                 goto calib_end;
@@ -1275,10 +1296,18 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            var fr_z_cal = new StepperFrame((printer.calibrate_nossle_frames[2].p_xyz + printer.calibrate_nossle_frames[3].p_xyz) / 2, 0, calib_vel_fast());
-                                            printer.calibrate_nossle_frames.Add(fr_z_cal.clone());
+                                            // Z ищем точно в перекрестии: X — середина краёв по X, Y — середина краёв по Y.
+                                            // Сначала вверх на 15 мм на месте, потом над перекрестие (не задеть лазерную систему)
+                                            double xc = (printer.calibrate_nossle_frames[0].p_xyz.x + printer.calibrate_nossle_frames[1].p_xyz.x) / 2;
+                                            double yc = (printer.calibrate_nossle_frames[2].p_xyz.y + printer.calibrate_nossle_frames[3].p_xyz.y) / 2;
+                                            double zp = printer.cur_frame.p_xyz.z;
+                                            var fr_z_cal = new StepperFrame(new Point3d_GL(xc, yc, zp), 0, calib_vel_fast());
+                                            printer.calibrate_nossle_frames.Add(fr_z_cal.clone());   // [4] — нижняя точка спуска
+                                            Console.WriteLine("калибровка: перекрестие X " + xc.ToString("F3") + "  Y " + yc.ToString("F3") + ", спуск по Z");
+                                            var up_here = printer.cur_frame.p_xyz.Clone();
+                                            up_here.z += 15;
+                                            prog_cur.Add(new StepperFrame(up_here, 0, calib_vel_fast()));
                                             fr_z_cal.p_xyz.z += 15;
-                                            //prog_cur.Add(new StepperFrame(new Point3d_GL(settins_string.calibrate_nossle_x[0], settins_string.calibrate_nossle_y[0], settins_string.calibrate_nossle_z[0]), 0, jog_xyz_vel));
                                             prog_cur.Add(fr_z_cal.clone());
                                             printer.start_alternate_prog(prog_cur.ToArray());
 
