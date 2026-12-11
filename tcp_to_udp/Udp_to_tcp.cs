@@ -237,6 +237,26 @@ namespace tcp_to_udp
             return new Point3d_GL(st.calibrate_nossle_x[k] + ox, st.calibrate_nossle_y[k] + oy, st.calibrate_nossle_z[k] + oz + dz);
         }
 
+        // скорости лазерной калибровки из settings_printer.json, мм/с
+        double calib_vel_fast() { var v = printer.settins_string.laser_calibr_vel_fast; return v > 0 ? v : printer.jog_xyz_vel; }
+        double calib_vel_slow() { var v = printer.settins_string.laser_calibr_vel_slow; return v > 0 ? v : printer.calibr_vel; }
+
+        // Сброс состояния лазерной калибровки: при остановке и перед каждым новым запуском.
+        // Иначе на плате остаются включённые флаги поиска (A/B/C), а у шлюза — счётчик этапа и
+        // старые флаги «луч найден» (=2), и следующая калибровка проскакивает этапы.
+        void reset_nossle_calibration(string reason)
+        {
+            if (printer.calibrating_nossle || printer.calibrate_nossle_stage_counter != 0)
+                Console.WriteLine("калибровка сопла сброшена (" + reason + "), этап был " + printer.calibrate_nossle_stage_counter);
+            printer.calibrating_nossle = false;
+            printer.calibrate_nossle_stage_counter = 0;
+            printer.calibrate_nossle_frames = new List<StepperFrame>();
+            printer.calibr_x = 0; printer.calibr_y = 0; printer.calibr_z = 0;   // до прихода новой телеметрии
+            _TCPserver1.pushBuffer_in("num1 M589 A0 B0 C0" + "\n");            // выключить поиск по лучам на плате
+            printer.cur_coordinate_system = printer.dest_coordinate_system;
+            printer.offset_frame = printer.comp_offset(printer.cur_coordinate_system);
+        }
+
         public void exec_main_prog(string command)
         {
 
@@ -313,6 +333,7 @@ namespace tcp_to_udp
                     //load_commands(new string[] { "num1 M588 A0" });
                     load_commands(new string[] { "num1 M589 S" });
                     printer.prog_state = StepperPrinter.programm_state.STOP;
+                    if (printer.calibrating_nossle) reset_nossle_calibration("M597 стоп");
                 }
             }
             else if (command.Contains("M598")) // prog clear
@@ -485,10 +506,17 @@ namespace tcp_to_udp
                 printer.start_alternate_prog(prog_cur.ToArray());
                 Console.WriteLine("M623: базирование Z1, Z2, затем X, Y");
             }
+            // M631   — автокалибровка сопла активного шприца по лазерам, если он ещё не откалиброван
+            //          (так её вызывают программы печати);
+            // M631 1 — калибровать заново в любом случае (кнопка «Калибровка»).
             else if (command.Contains("M631"))//set xy_calibrate
             {
+                bool force = command.Replace("M631", " ").Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Contains("1");
+                if (force) printer.tool_calibrated_auto[printer.tool_active] = false;
                 if (!printer.tool_calibrated_auto[printer.tool_active])
                 {
+                    // начать с чистого листа: сбросить всё, что могло остаться от прерванной калибровки
+                    reset_nossle_calibration("start");
                     printer.cur_coordinate_system = StepperPrinter.coordinate_system.INTERNAL;
                     //printer.offset_frame.p_xyz = new Point3d_GL(0, 0, 0);
                     double save_dist_nossle = 10;
@@ -496,8 +524,9 @@ namespace tcp_to_udp
 
                     printer.calibrating_nossle = true;
                     var prog_cur = new List<StepperFrame>();
+                    prog_cur.Add(new StepperFrame(1, 589, "A0 B0 C0", false));   // поиск по лучам на плате — выключен
                     var cur_fr_dest = printer.cur_frame.clone();
-                    cur_fr_dest.vel = printer.jog_xyz_vel;
+                    cur_fr_dest.vel = calib_vel_fast();
                     prog_cur.Add(cur_fr_dest.clone());
                     if (cur_fr_dest.p_xyz.z < calib_point(0).z + save_dist_nossle)
                     {
@@ -505,8 +534,8 @@ namespace tcp_to_udp
                     }
                     // точки калибровки — свои для каждого шприца: общие точки + смещение головы (calib_point)
                     prog_cur.Add(cur_fr_dest.clone());
-                    prog_cur.Add(new StepperFrame(calib_point(0, save_dist_nossle), 0, printer.jog_xyz_vel));
-                    prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.jog_xyz_vel));
+                    prog_cur.Add(new StepperFrame(calib_point(0, save_dist_nossle), 0, calib_vel_fast()));
+                    prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_fast()));
                     printer.start_alternate_prog(prog_cur.ToArray());
                     printer.calibrate_nossle_stage_counter = 1;
                     printer.calibrate_nossle_frames = new List<StepperFrame>();
@@ -599,7 +628,7 @@ namespace tcp_to_udp
             {
                 printer.prog_state = StepperPrinter.programm_state.STOP;
                 _TCPserver1.pushBuffer_in("num1 M589 S" + "\n");
-                printer.calibrating_nossle = false;
+                if (printer.calibrating_nossle) reset_nossle_calibration("M700 стоп");
                 printer.main_alternately_commands_counter = printer.main_alternately_commands.Count + 1;
             }
 
@@ -1087,7 +1116,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, calib_vel_slow()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 2;
 
@@ -1101,7 +1130,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, calib_vel_fast()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 3;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1114,7 +1143,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_slow()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 4;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1126,7 +1155,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_fast()));
                                             //prog_cur.Add(new StepperFrame((calibrate_nossle_frames[0].p_xyz + calibrate_nossle_frames[1].p_xyz)/2, 0, calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 5;
@@ -1142,7 +1171,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, calib_vel_slow()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 6;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1155,7 +1184,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, calib_vel_fast()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 7;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1168,7 +1197,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, calib_vel_slow()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 8;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1180,7 +1209,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            var fr_z_cal = new StepperFrame((printer.calibrate_nossle_frames[2].p_xyz + printer.calibrate_nossle_frames[3].p_xyz) / 2, 0, printer.jog_xyz_vel);
+                                            var fr_z_cal = new StepperFrame((printer.calibrate_nossle_frames[2].p_xyz + printer.calibrate_nossle_frames[3].p_xyz) / 2, 0, calib_vel_fast());
                                             printer.calibrate_nossle_frames.Add(fr_z_cal.clone());
                                             fr_z_cal.p_xyz.z += 15;
                                             //prog_cur.Add(new StepperFrame(new Point3d_GL(settins_string.calibrate_nossle_x[0], settins_string.calibrate_nossle_y[0], settins_string.calibrate_nossle_z[0]), 0, jog_xyz_vel));
@@ -1200,7 +1229,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "C1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(printer.calibrate_nossle_frames[printer.calibrate_nossle_frames.Count - 1].p_xyz, 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(printer.calibrate_nossle_frames[printer.calibrate_nossle_frames.Count - 1].p_xyz, 0, calib_vel_slow()));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 10;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1215,7 +1244,7 @@ namespace tcp_to_udp
                                             var cur_fr_dz = printer.cur_frame.p_xyz.Clone();
                                             cur_fr_dz.z += 30;
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(cur_fr_dz, 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(cur_fr_dz, 0, calib_vel_fast()));
 
                                             var fr_x_cal = (printer.calibrate_nossle_frames[0].p_xyz + printer.calibrate_nossle_frames[1].p_xyz) / 2;
                                             var fr_y_cal = (printer.calibrate_nossle_frames[2].p_xyz + printer.calibrate_nossle_frames[3].p_xyz) / 2;
@@ -1751,6 +1780,9 @@ namespace tcp_to_udp
         public double[] calibrate_nossle_y;
         public double[] calibrate_nossle_z;
 
+        // скорости лазерной калибровки, мм/с: переезды между точками и медленный проход через луч
+        public double laser_calibr_vel_fast = 10;
+        public double laser_calibr_vel_slow = 3;
         // смещение головы каждого шприца относительно точек калибровки (мм): [шприц 1, шприц 2, шприц 3]
         public double[] calibrate_nossles_offset_x;
         public double[] calibrate_nossles_offset_y;
