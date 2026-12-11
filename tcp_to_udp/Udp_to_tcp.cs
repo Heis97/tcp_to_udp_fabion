@@ -83,9 +83,9 @@ namespace tcp_to_udp
 
 
 
-        
 
-        
+
+
 
 
         StepperPrinter printer = new StepperPrinter();
@@ -156,26 +156,26 @@ namespace tcp_to_udp
                 string? input = Console.ReadLine();
                 if (input != null)
                 {
-                    _TCPserver1.pushBuffer_in(input +"\n");
+                    _TCPserver1.pushBuffer_in(input + "\n");
                     //Console.WriteLine(input);
-                }              
-            } 
+                }
+            }
         }
 
-        
+
 
         public static void show_delta_table(double[,,] table)
         {
-            var im = new Image<Gray,byte>(table.GetLength(0), table.GetLength(1));
+            var im = new Image<Gray, byte>(table.GetLength(0), table.GetLength(1));
             for (int i = 0; i < im.Width; i++)
             {
                 for (int j = 0; j < im.Height; j++)
                 {
-                    if(table[i, j, 0]!=0)
+                    if (table[i, j, 0] != 0)
                     {
                         im.Data[i, j, 0] = 255;
                     }
-                    
+
                 }
             }
             CvInvoke.Imshow("table", im);
@@ -183,18 +183,18 @@ namespace tcp_to_udp
         }
 
 
-        
-
-        
-
-        
 
 
-        
 
-        
 
-        
+
+
+
+
+
+
+
+
 
 
         public void load_commands(string[] coms)
@@ -224,9 +224,22 @@ namespace tcp_to_udp
             }
         }
 
+        // Fabion: точка лазерной калибровки k (0..2) для АКТИВНОГО шприца.
+        // Головы стоят в разных местах, поэтому к общим точкам calibrate_nossle_x/y/z[k]
+        // прибавляется смещение этой головы calibrate_nossles_offset_x/y/z[шприц] (мм, машинные координаты).
+        Point3d_GL calib_point(int k, double dz = 0)
+        {
+            var st = printer.settins_string;
+            int t = printer.tool_active;
+            double ox = t < st.calibrate_nossles_offset_x.Length ? st.calibrate_nossles_offset_x[t] : 0;
+            double oy = t < st.calibrate_nossles_offset_y.Length ? st.calibrate_nossles_offset_y[t] : 0;
+            double oz = t < st.calibrate_nossles_offset_z.Length ? st.calibrate_nossles_offset_z[t] : 0;
+            return new Point3d_GL(st.calibrate_nossle_x[k] + ox, st.calibrate_nossle_y[k] + oy, st.calibrate_nossle_z[k] + oz + dz);
+        }
+
         public void exec_main_prog(string command)
         {
-            
+
 
             var com_board = command.Replace("main", "").Trim();
             if (command.Contains("M590") || command.Contains("M591"))
@@ -333,7 +346,7 @@ namespace tcp_to_udp
             }
             else if (command.Contains("M612"))//set_zero
             {
-                var val = vals_from_command_d(com_board,8);
+                var val = vals_from_command_d(com_board, 8);
                 //printer.offset_zero_pos[printer.tool_active] = 
 
                 var cur_fr = printer.cur_frame.clone();
@@ -347,7 +360,7 @@ namespace tcp_to_udp
                 var z_en = val[6];
                 var e_en = val[7];
 
-                if (x_en == 1) printer.offset_zero_pos[printer.tool_active].p_xyz.x = cur_fr.p_xyz.x - x; 
+                if (x_en == 1) printer.offset_zero_pos[printer.tool_active].p_xyz.x = cur_fr.p_xyz.x - x;
                 if (y_en == 1) printer.offset_zero_pos[printer.tool_active].p_xyz.y = cur_fr.p_xyz.y - y;
                 if (z_en == 1) printer.offset_zero_pos[printer.tool_active].p_xyz.z = cur_fr.p_xyz.z - z;
 
@@ -486,14 +499,14 @@ namespace tcp_to_udp
                     var cur_fr_dest = printer.cur_frame.clone();
                     cur_fr_dest.vel = printer.jog_xyz_vel;
                     prog_cur.Add(cur_fr_dest.clone());
-                    if (cur_fr_dest.p_xyz.z < printer.settins_string.calibrate_nossle_z[0] + save_dist_nossle)
+                    if (cur_fr_dest.p_xyz.z < calib_point(0).z + save_dist_nossle)
                     {
                         cur_fr_dest.p_xyz.z += save_dist_nossle;
                     }
-                    //add offset for different nossle    [cur_nossle]
+                    // точки калибровки — свои для каждого шприца: общие точки + смещение головы (calib_point)
                     prog_cur.Add(cur_fr_dest.clone());
-                    prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[0], printer.settins_string.calibrate_nossle_y[0], printer.settins_string.calibrate_nossle_z[0] + save_dist_nossle), 0, printer.jog_xyz_vel));
-                    prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[0], printer.settins_string.calibrate_nossle_y[0], printer.settins_string.calibrate_nossle_z[0]), 0, printer.jog_xyz_vel));
+                    prog_cur.Add(new StepperFrame(calib_point(0, save_dist_nossle), 0, printer.jog_xyz_vel));
+                    prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.jog_xyz_vel));
                     printer.start_alternate_prog(prog_cur.ToArray());
                     printer.calibrate_nossle_stage_counter = 1;
                     printer.calibrate_nossle_frames = new List<StepperFrame>();
@@ -503,7 +516,7 @@ namespace tcp_to_udp
             else if (command.Contains("M632"))
             {
                 var val = val_from_command(com_board);
-                
+
 
             }
 
@@ -543,7 +556,7 @@ namespace tcp_to_udp
             else if (command.Contains("M640"))
             {
                 var val = val_from_command(com_board);
-                switch(val)
+                switch (val)
                 {
                     case 0: printer.cur_coordinate_system = StepperPrinter.coordinate_system.MANUAL; break;
                     case 1: printer.cur_coordinate_system = StepperPrinter.coordinate_system.AUTO; break;
@@ -584,7 +597,7 @@ namespace tcp_to_udp
 
             else if (command.Contains("M700"))//set all stop
             {
-                printer.prog_state =  StepperPrinter.programm_state.STOP;
+                printer.prog_state = StepperPrinter.programm_state.STOP;
                 _TCPserver1.pushBuffer_in("num1 M589 S" + "\n");
                 printer.calibrating_nossle = false;
                 printer.main_alternately_commands_counter = printer.main_alternately_commands.Count + 1;
@@ -754,7 +767,7 @@ namespace tcp_to_udp
 
                     //Console.WriteLine(DateTime.Now.Ticks);
                     var mes = Encoding.ASCII.GetString(res);
-                  //Console.WriteLine("res1: " + mes);
+                    //Console.WriteLine("res1: " + mes);
                     if (res != null)
                     {
                         if (_TCPserver1.connected)
@@ -762,7 +775,7 @@ namespace tcp_to_udp
                             //_TCPserver1.send_mes(mes);
                             var frame_out = printer.cur_frame.p_xyz.Clone();
                             //frame_out.z -= printer.comp_off_bed(frame_out);
-                            
+
                             // Fabion: последняя цифра — активный шприц (0..2), остальные не используются
                             var tools = "0000" + printer.tool_active;
 
@@ -774,7 +787,7 @@ namespace tcp_to_udp
                             var frame_out_mash = frame_out.Clone() - offs_intern;
                             var frame_out_tool = frame_out.Clone() - printer.comp_offset(printer.dest_coordinate_system).p_xyz;
 
-                            _TCPserver1.pushBuffer(mes + " " + tools + " " + frame_out_cur.ToString() + " " + frame_out_mash.ToString() + " " + frame_out_tool.ToString() +" "+printer.cur_coordinate_system+
+                            _TCPserver1.pushBuffer(mes + " " + tools + " " + frame_out_cur.ToString() + " " + frame_out_mash.ToString() + " " + frame_out_tool.ToString() + " " + printer.cur_coordinate_system +
                                 // Fabion: машинные координаты Z1 Z2 Z3 E1 E2 E3 (мм)
                                 " " + fmt_mm(printer.motor_mm(printer.z_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.z_motor(2))) +
                                 " " + fmt_mm(printer.motor_mm(printer.e_motor(0))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(1))) + " " + fmt_mm(printer.motor_mm(printer.e_motor(2))) + "\n");
@@ -809,7 +822,7 @@ namespace tcp_to_udp
 
                                     //ring_en = Convert.ToInt32(vars_from_mes[6]);
 
-                                    
+
 
                                     //ring_buf_en = Convert.ToInt32(vars_from_mes[6]);
 
@@ -884,9 +897,9 @@ namespace tcp_to_udp
                                 }*/
 
                                 //alternately work-----------------------------------------------------------------
-                                if (printer.prog_state ==  StepperPrinter.programm_state.ALTERNATELY)
+                                if (printer.prog_state == StepperPrinter.programm_state.ALTERNATELY)
                                 {
-                                    
+
                                     //Console.WriteLine("cur: "+all_steps_kinem + " " + all_steps1 + " " + all_steps2 + " " + ring_buf_en + " " + wait_en + " " + wait_term);
                                     //Console.WriteLine("con: " + consider_wait_all_steps_kinem + " " + consider_all_steps1 + " " + consider_all_steps2 + " " + consider_prog_done + " " + consider_wait_en + " " + consider_wait_term);
                                     if (commands_load && !printer_work)
@@ -906,7 +919,7 @@ namespace tcp_to_udp
                                                 //Console.WriteLine("cur: "+all_steps_kinem + " " + all_steps1 + " " + all_steps2 + " " + ring_buf_en + " " + wait_en + " " + wait_term);
                                                 //Console.WriteLine("con: " + consider_wait_all_steps_kinem + " " + consider_all_steps1 + " " + consider_all_steps2 + " " + consider_prog_done + " " + consider_wait_en + " " + consider_wait_term);
 
-                                               
+
                                                 load_commands(new string[] { com });
 
 
@@ -919,13 +932,13 @@ namespace tcp_to_udp
                                                 //Console.WriteLine("set: " + consider_wait_all_steps_kinem + " " + consider_all_steps1 + " " + consider_all_steps2 + " " + consider_prog_done + " " + consider_wait_en + " " + consider_wait_term);
                                                 printer.cur_alternately_line++;
 
-                                                if(printer.consider_prog_done == 1)
+                                                if (printer.consider_prog_done == 1)
                                                 {
                                                     //Console.WriteLine("set onsider_prog_done==1");
                                                 }
                                                 else
                                                 {
-                                                   // Console.WriteLine("set onsider_prog_done==0");
+                                                    // Console.WriteLine("set onsider_prog_done==0");
                                                 }
                                             }
                                         }
@@ -937,8 +950,8 @@ namespace tcp_to_udp
                                             printer.prog_state = StepperPrinter.programm_state.STOP;
                                         }
                                     }
-                                        
-                                    
+
+
 
                                 }
 
@@ -954,7 +967,7 @@ namespace tcp_to_udp
                                         {
 
                                             var com = printer.main_alternately_commands[printer.main_alternately_commands_counter][0].get_command(printer);
-                                            Console.WriteLine("main:"+ printer.main_alternately_commands_counter + " " + printer.main_alternately_commands.Count + " " + com);
+                                            Console.WriteLine("main:" + printer.main_alternately_commands_counter + " " + printer.main_alternately_commands.Count + " " + com);
                                             exec_main_prog(com);
                                         }
                                         else
@@ -973,9 +986,9 @@ namespace tcp_to_udp
                                 // Fabion: калибровки дельты нет (M613 убрана), delta_calibr_en всегда false
                                 if (printer.delta_calibr_en)
                                 {
-                                var cur_delta_calib = Convert.ToInt32(vars_from_mes[8]);
-                                var cur_ring_buf_en = Convert.ToInt32(vars_from_mes[9]);
-                                var cur_homing = Convert.ToInt32(vars_from_mes[10]);
+                                    var cur_delta_calib = Convert.ToInt32(vars_from_mes[8]);
+                                    var cur_ring_buf_en = Convert.ToInt32(vars_from_mes[9]);
+                                    var cur_homing = Convert.ToInt32(vars_from_mes[10]);
 
 
 
@@ -1067,14 +1080,14 @@ namespace tcp_to_udp
                                     //var commands_load = (commands1.Count == 0 && commands2.Count == 0 && _TCPserver1.buffer_out.Length == 0 && ring_buf_en == 0);
                                     //var printer_work = (all_steps1 == 1 || all_steps2 == 1);
 
-                                    if(commands_load && !printer_work)
+                                    if (commands_load && !printer_work)
                                     { //----CALIBR_X------------------------------------------------------------------------------------
-                                        if (printer.calibrate_nossle_stage_counter == 1  && printer.prog_state == StepperPrinter.programm_state.STOP)
+                                        if (printer.calibrate_nossle_stage_counter == 1 && printer.prog_state == StepperPrinter.programm_state.STOP)
                                         {
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[1], printer.settins_string.calibrate_nossle_y[1], printer.settins_string.calibrate_nossle_z[1]), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, printer.calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 2;
 
@@ -1088,7 +1101,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[1], printer.settins_string.calibrate_nossle_y[1], printer.settins_string.calibrate_nossle_z[1]), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(1), 0, printer.jog_xyz_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 3;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1101,7 +1114,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[0], printer.settins_string.calibrate_nossle_y[0], printer.settins_string.calibrate_nossle_z[0]), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 4;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1113,7 +1126,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "A0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[0], printer.settins_string.calibrate_nossle_y[0], printer.settins_string.calibrate_nossle_z[0]), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.jog_xyz_vel));
                                             //prog_cur.Add(new StepperFrame((calibrate_nossle_frames[0].p_xyz + calibrate_nossle_frames[1].p_xyz)/2, 0, calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 5;
@@ -1129,7 +1142,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[2], printer.settins_string.calibrate_nossle_y[2], printer.settins_string.calibrate_nossle_z[2]), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, printer.calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 6;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1142,7 +1155,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B0", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[2], printer.settins_string.calibrate_nossle_y[2], printer.settins_string.calibrate_nossle_z[2]), 0, printer.jog_xyz_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(2), 0, printer.jog_xyz_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 7;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1155,7 +1168,7 @@ namespace tcp_to_udp
                                             var prog_cur = new List<StepperFrame>();
                                             prog_cur.Add(new StepperFrame(1, 589, "B1", false));
                                             prog_cur.Add(printer.cur_frame.clone());
-                                            prog_cur.Add(new StepperFrame(new Point3d_GL(printer.settins_string.calibrate_nossle_x[0], printer.settins_string.calibrate_nossle_y[0], printer.settins_string.calibrate_nossle_z[0]), 0, printer.calibr_vel));
+                                            prog_cur.Add(new StepperFrame(calib_point(0), 0, printer.calibr_vel));
                                             printer.start_alternate_prog(prog_cur.ToArray());
                                             printer.calibrate_nossle_stage_counter = 8;
                                             Console.WriteLine("calibrate_nossle_stage_counter: " + printer.calibrate_nossle_stage_counter);
@@ -1321,7 +1334,7 @@ namespace tcp_to_udp
                                         printer.wait_term = Convert.ToInt32(vars_from_mes[4][4]) - 48;
                                         printer.all_steps2 = Convert.ToInt32(vars_from_mes[4][0]) - 48;
                                     }
-                                    
+
 
                                 }
                                 //catch
@@ -1376,16 +1389,16 @@ namespace tcp_to_udp
                     }
 
 
-                    //Console.
-                    // if (_TCPserver1.connected) _TCPserver1.handle();
+                //Console.
+                // if (_TCPserver1.connected) _TCPserver1.handle();
 
-                    //if (com_num > 1) Console.WriteLine(com_num);
-
-                }
-
+                //if (com_num > 1) Console.WriteLine(com_num);
 
             }
-        
+
+
+        }
+
 
         public void load_settings()
         {
@@ -1463,11 +1476,11 @@ namespace tcp_to_udp
             var command_af = cmd.Replace("  ", " ");
             var vars = command_af.Trim().Split(' ');
             var vals = new double[len];
-            for(int i=0;  i<len; i++)
+            for (int i = 0; i < len; i++)
             {
-                vals[i] = Convert.ToDouble(vars[1+i]);
+                vals[i] = Convert.ToDouble(vars[1 + i]);
             }
-            
+
             return vals;
         }
 
@@ -1531,7 +1544,7 @@ namespace tcp_to_udp
 
         public void auto_setup_cams()
         {
-            var frms_st =decode_last_frames();
+            var frms_st = decode_last_frames();
             CvInvoke.Imshow("st1", frms_st[1]);
             _TCPserver1.pushBuffer_in("M585 A R0\n");
             _TCPserver1.pushBuffer_in("M585 C R0\n");
@@ -1559,7 +1572,7 @@ namespace tcp_to_udp
             var vals_used = new bool[] { false, false, false };
             vals_used[maxIndex_bef] = true;
             vals_used[maxIndex_aft] = true;
-            for(int i=0; i<vals_used.Length;i++)
+            for (int i = 0; i < vals_used.Length; i++)
             {
                 if (!vals_used[i])
                 {
@@ -1568,20 +1581,20 @@ namespace tcp_to_udp
             }
         }
 
-        
+
 
         public static double[] comp_delt_mats(Mat[] frames_st, Mat[] frames_past)
         {
             var delts = new double[frames_st.Length];
-            for(int i=0; i<frames_st.Length;i++)
+            for (int i = 0; i < frames_st.Length; i++)
             {
-                if(frames_past[i]!=null && frames_st[i]!=null)
+                if (frames_past[i] != null && frames_st[i] != null)
                 {
                     Mat delt_mat = frames_past[i] - frames_st[i];
                     CvInvoke.CvtColor(delt_mat, delt_mat, ColorConversion.Rgb2Gray);
                     delts[i] = delt_mat.ToImage<Gray, byte>().GetAverage().Intensity;
                 }
-                
+
             }
             return delts;
         }
@@ -1738,6 +1751,9 @@ namespace tcp_to_udp
         public double[] calibrate_nossle_y;
         public double[] calibrate_nossle_z;
 
+        // смещение головы каждого шприца относительно точек калибровки (мм): [шприц 1, шприц 2, шприц 3]
+        public double[] calibrate_nossles_offset_x;
+        public double[] calibrate_nossles_offset_y;
         public double[] calibrate_nossles_offset_z;
         //------------------------------------------
 
@@ -1753,10 +1769,10 @@ namespace tcp_to_udp
 
         //------------------------------------------
 
-        public int table_work_pos   = 0;
+        public int table_work_pos = 0;
         public int table_change_pos = 0;
         public int table_open_pos = 0;
-        public int lift_up_val      = 0;
+        public int lift_up_val = 0;
 
         public int servo_open_val = 0;
         public int servo_close_val = 0;
@@ -1776,42 +1792,42 @@ namespace tcp_to_udp
 
         public SettingsString()
         {
-            a_max1 =  new double[motors_count1];
-            v_def1 =  new double[motors_count1];
-            end_inv1 =  new int[motors_count1];
+            a_max1 = new double[motors_count1];
+            v_def1 = new double[motors_count1];
+            end_inv1 = new int[motors_count1];
             motor_dir1 = new int[motors_count1];
             steps_per_mm1 = new int[motors_count1];
-            home_dir1 =  new int[motors_count1];
-            home_pos1 =  new int[motors_count1];
+            home_dir1 = new int[motors_count1];
+            home_pos1 = new int[motors_count1];
 
-            a_max2 =  new double[motors_count2];
-            v_def2 =  new double[motors_count2];
-            end_inv2 =  new int[motors_count2];
+            a_max2 = new double[motors_count2];
+            v_def2 = new double[motors_count2];
+            end_inv2 = new int[motors_count2];
             motor_dir2 = new int[motors_count2];
             steps_per_mm2 = new int[motors_count2];
-            home_dir2 =  new int[motors_count2];
-            home_pos2 =  new int[motors_count2];
+            home_dir2 = new int[motors_count2];
+            home_pos2 = new int[motors_count2];
 
             for (int i = 0; i < motors_count1; i++)
             {
-                a_max1[i]     = 2;
-                v_def1[i]     = 2;
-                end_inv1[i]   = 0;
+                a_max1[i] = 2;
+                v_def1[i] = 2;
+                end_inv1[i] = 0;
                 motor_dir1[i] = 1;
                 steps_per_mm1[i] = 100;
-                home_dir1[i]  = 1;
-                home_pos1[i]  = 0;
+                home_dir1[i] = 1;
+                home_pos1[i] = 0;
             }
 
             for (int i = 0; i < motors_count2; i++)
             {
-                a_max2[i]     = 2;
-                v_def2[i]     = 2;
-                end_inv2[i]   = 0;
+                a_max2[i] = 2;
+                v_def2[i] = 2;
+                end_inv2[i] = 0;
                 motor_dir2[i] = 1;
                 steps_per_mm2[i] = 100;
-                home_dir2[i]  = 1;
-                home_pos2[i]  = 0;
+                home_dir2[i] = 1;
+                home_pos2[i] = 0;
             }
         }
 
@@ -1844,7 +1860,9 @@ namespace tcp_to_udp
             if (calibrate_nossle_x == null || calibrate_nossle_x.Length < 3) calibrate_nossle_x = new double[] { 0, 0, 0 };
             if (calibrate_nossle_y == null || calibrate_nossle_y.Length < 3) calibrate_nossle_y = new double[] { 0, 0, 0 };
             if (calibrate_nossle_z == null || calibrate_nossle_z.Length < 3) calibrate_nossle_z = new double[] { 0, 0, 0 };
-            if (calibrate_nossles_offset_z == null) calibrate_nossles_offset_z = new double[] { 0, 0, 0 };
+            if (calibrate_nossles_offset_x == null || calibrate_nossles_offset_x.Length < 3) calibrate_nossles_offset_x = new double[] { 0, 0, 0 };
+            if (calibrate_nossles_offset_y == null || calibrate_nossles_offset_y.Length < 3) calibrate_nossles_offset_y = new double[] { 0, 0, 0 };
+            if (calibrate_nossles_offset_z == null || calibrate_nossles_offset_z.Length < 3) calibrate_nossles_offset_z = new double[] { 0, 0, 0 };
             if (offset_plate_x == null || offset_plate_x.Length < 4) offset_plate_x = new double[] { 0, 0, 0, 0 };
             if (offset_plate_y == null || offset_plate_y.Length < 4) offset_plate_y = new double[] { 0, 0, 0, 0 };
             if (offset_plate_z == null || offset_plate_z.Length < 4) offset_plate_z = new double[] { 0, 0, 0, 0 };
@@ -1864,4 +1882,3 @@ namespace tcp_to_udp
 
 
 }
-
